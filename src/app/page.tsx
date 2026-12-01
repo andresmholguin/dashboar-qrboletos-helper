@@ -65,7 +65,7 @@ export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [isArchiveExpanded, setIsArchiveExpanded] = useState(false);
   const [availabilityShow, setAvailabilityShow] = useState<{ id: number | string; name: string } | null>(null);
-  const [selectedTab, setSelectedTab] = useState<'todos' | 'a_la_venta' | 'en_configuracion' | 'archivados'>('todos');
+  const [selectedTab, setSelectedTab] = useState<'todos' | 'a_la_venta' | 'en_configuracion' | 'archivados'>('a_la_venta');
   const [artworksEvento, setArtworksEvento] = useState<Evento | null>(null);
   const [settingsEvento, setSettingsEvento] = useState<Evento | null>(null);
   const [catalogSummary, setCatalogSummary] = useState<Record<string, EventAvailabilitySummary>>({});

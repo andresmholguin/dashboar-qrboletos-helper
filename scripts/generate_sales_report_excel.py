@@ -791,8 +791,157 @@ def main():
 
     asyncio.run(async_main(args, events_to_process))
 
+async def discover_missing_show_urls(context, events_to_process):
+    """
+    Para eventos activos ('A LA VENTA') que vienen desde la API de Catálogo pero aún no tienen
+    urlBase encriptada (/promoters/.../events/.../shows/...) en Google Sheets, consulta el panel
+    de dashboard.qrboletos.com en Chrome para resolver automáticamente su promoterId, eventId y showId.
+    """
+    missing = [
+        ev for ev in events_to_process
+        if not ((ev.get("urlBase") or ev.get("url") or "").strip()) or "/shows/" not in (ev.get("urlBase") or ev.get("url") or "")
+    ]
+    if not missing:
+        return []
+
+    log(f"🔎 Descubriendo automáticamente urlBase en Chrome para {len(missing)} evento(s) sin URL de show...")
+    discovered = []
+    page = await context.new_page()
+    try:
+        await page.goto("https://dashboard.qrboletos.com/promoters/", wait_until="domcontentloaded", timeout=20000)
+        is_authed = await ensure_authenticated_async(page, target_url="https://dashboard.qrboletos.com/promoters/")
+        if not is_authed:
+            raise SessionExpiredError("SESSION_EXPIRED: La sesión en QRBoletos ha caducado.")
+
+        all_promoters = await page.evaluate("""() => {
+            const set = new Set();
+            for (const a of document.querySelectorAll('a[href*="/promoters/"]')) {
+                const m = a.href.match(/\\/promoters\\/+([^\\/.#?]+)\\.aspx/i);
+                if (m) set.add(m[1]);
+            }
+            return Array.from(set);
+        }""")
+
+        # Priorizar los promotores que ya aparecen en los otros eventos (ej. ARECOL SAS primero)
+        known_promoters = []
+        for ev in events_to_process:
+            p = (ev.get("promoterId") or "").strip()
+            if p and p not in known_promoters:
+                known_promoters.append(p)
+        if "VWF1UDRqTTBucnRHN2UxbCtCdVE1dz09" not in known_promoters:
+            known_promoters.insert(0, "VWF1UDRqTTBucnRHN2UxbCtCdVE1dz09")
+
+        ordered_promoters = [p for p in known_promoters if p in all_promoters] + [
+            p for p in all_promoters if p not in known_promoters
+        ]
+
+        def norm_txt(s):
+            return " ".join(str(s or "").upper().split()).strip()
+
+        remaining = list(missing)
+        matched_events = []  # (ev, promoterId, eventId)
+
+        for pid in ordered_promoters:
+            if not remaining:
+                break
+            try:
+                await page.goto(f"https://dashboard.qrboletos.com/promoters/{pid}/events/", wait_until="domcontentloaded", timeout=20000)
+                rows = await page.evaluate("""() => {
+                    const out = [];
+                    for (const tr of document.querySelectorAll('table tr')) {
+                        const a = tr.querySelector('a[href*="/events/"]');
+                        if (!a) continue;
+                        const m = a.href.match(/\\/promoters\\/([^\\/]+)\\/events\\/+([^\\/.#?]+)\\.aspx/i);
+                        if (!m) continue;
+                        const tds = Array.from(tr.querySelectorAll('td')).map(td => (td.innerText || '').trim());
+                        out.push({ id: tds[0] || '', name: tds[1] || '', promoterId: m[1], eventId: m[2] });
+                    }
+                    return out;
+                }""")
+            except Exception as e:
+                log(f"Aviso consultando promotor {pid}: {e}")
+                continue
+
+            still_remaining = []
+            for ev in remaining:
+                ev_id = str(ev.get("id") or "").strip()
+                ev_name = norm_txt(ev.get("nombre") or "")
+                hit = None
+                for r in rows:
+                    if ev_id and r["id"].strip() == ev_id:
+                        hit = r
+                        break
+                if not hit and ev_name:
+                    for r in rows:
+                        rn = norm_txt(r["name"])
+                        if rn and (rn == ev_name or ev_name in rn or rn in ev_name):
+                            hit = r
+                            break
+                if hit:
+                    matched_events.append((ev, hit["promoterId"], hit["eventId"]))
+                else:
+                    still_remaining.append(ev)
+            remaining = still_remaining
+
+        # Para cada evento encontrado, abrir su página /shows/ y obtener el showId encriptado
+        for ev, pid, eid in matched_events:
+            try:
+                shows_url = f"https://dashboard.qrboletos.com/promoters/{pid}/events/{eid}/shows/"
+                await page.goto(shows_url, wait_until="domcontentloaded", timeout=20000)
+                show_rows = await page.evaluate("""() => {
+                    const out = [];
+                    const seen = new Set();
+                    for (const tr of document.querySelectorAll('table tr')) {
+                        const a = tr.querySelector('a[href*="/shows/"]');
+                        if (!a) continue;
+                        const m = a.href.match(/\\/promoters\\/([^\\/]+)\\/events\\/([^\\/]+)\\/shows\\/+([^\\/.#?]+)(?:\\.aspx)?/i);
+                        if (!m || m[3].length < 12) continue;
+                        if (seen.has(m[3])) continue;
+                        seen.add(m[3]);
+                        const tds = Array.from(tr.querySelectorAll('td')).map(td => (td.innerText || '').trim());
+                        out.push({ numericId: tds[0] || '', label: tds[1] || '', showId: m[3] });
+                    }
+                    return out;
+                }""")
+                if not show_rows:
+                    continue
+                target_numeric_show = str(ev.get("showId") or "").strip()
+                chosen = None
+                if target_numeric_show:
+                    for sr in show_rows:
+                        if sr["numericId"].strip() == target_numeric_show:
+                            chosen = sr
+                            break
+                if not chosen:
+                    chosen = show_rows[0]
+
+                sid = chosen["showId"]
+                resolved_url = f"https://dashboard.qrboletos.com/promoters/{pid}/events/{eid}/shows/{sid}"
+                ev["promoterId"] = pid
+                ev["eventId"] = eid
+                ev["showId"] = sid
+                ev["urlBase"] = resolved_url
+                log(f"✅ URL descubierta para '{ev.get('nombre') or ev.get('id')}': {resolved_url}")
+                discovered.append({
+                    "id": str(ev.get("id") or ""),
+                    "rowId": str(ev.get("rowId") or ""),
+                    "nombre": ev.get("nombre") or "",
+                    "promoterId": pid,
+                    "eventId": eid,
+                    "showId": sid,
+                    "urlBase": resolved_url,
+                })
+            except Exception as e:
+                log(f"Aviso descubriendo show para {ev.get('nombre')}: {e}")
+    finally:
+        await page.close()
+
+    return discovered
+
+
 async def async_main(args, events_to_process):
     results = []
+    discovered_urls = []
     session_expired_flag = False
 
     async with async_playwright() as p:
@@ -827,6 +976,21 @@ async def async_main(args, events_to_process):
                         sys.exit(41)
             except Exception:
                 pass
+
+        # Auto-descubrir urlBase para eventos en venta que aún no tengan URL de show en Sheets
+        try:
+            discovered_urls = await discover_missing_show_urls(context, events_to_process)
+        except SessionExpiredError as se:
+            log(f"❌ Sesión expirada durante descubrimiento de URLs: {se}")
+            if args.json_out:
+                print(json.dumps({
+                    "success": False,
+                    "code": "SESSION_EXPIRED",
+                    "error": "Tu sesión en Google Chrome ha expirado. Inicia sesión en dashboard.qrboletos.com y vuelve a intentarlo."
+                }))
+            sys.exit(41)
+        except Exception as disc_err:
+            log(f"Aviso en descubrimiento automático de URLs: {disc_err}")
 
         queue = asyncio.Queue()
         for idx, ev in enumerate(events_to_process):
@@ -900,7 +1064,8 @@ async def async_main(args, events_to_process):
             "success": True,
             "totalEvents": len(all_sales_data),
             "excelPath": args.output_excel,
-            "salesData": all_sales_data
+            "salesData": all_sales_data,
+            "discoveredUrls": discovered_urls
         }, ensure_ascii=False))
 
 if __name__ == "__main__":

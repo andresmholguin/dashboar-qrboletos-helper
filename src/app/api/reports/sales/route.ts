@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import { fetchEventosFromSheets } from '@/services/googleSheets';
+import { fetchEventosFromSheets, updateEventoMetadataInSheets } from '@/services/googleSheets';
 import { getComparison, getSnapshotConfig, getColombiaWeekKey, saveSnapshot, getTodaySavedSnapshot, getLatestSavedSnapshot } from '@/services/snapshots';
 import { isRunningInCloud, forwardToLocalTunnel } from '@/services/tunnelProxy';
 import { verifyChromeSession } from '@/services/chromeSession';
@@ -126,6 +126,20 @@ function runScraperInBackground(eventsToScrape: any[], targetUrl?: string | null
 
       if (parsed.salesData && parsed.salesData.length > 0 && !targetUrl) {
         savedSnapshotMeta = saveSnapshot(parsed.salesData);
+      }
+
+      // Persistir en Google Sheets las urlBase recién descubiertas en Chrome para futuros informes
+      if (Array.isArray(parsed.discoveredUrls) && parsed.discoveredUrls.length > 0) {
+        Promise.allSettled(
+          parsed.discoveredUrls.map((d: any) =>
+            updateEventoMetadataInSheets(d.id || d.rowId, {
+              promoterId: d.promoterId,
+              eventId: d.eventId,
+              showId: d.showId,
+              urlBase: d.urlBase,
+            })
+          )
+        ).catch((err) => console.warn('Aviso guardando urlBase descubiertas en Sheets:', err));
       }
     } catch (cacheErr) {
       console.warn('Aviso guardando caché o snapshot diario:', cacheErr);
@@ -314,7 +328,8 @@ export async function GET(request: Request) {
       );
     }
 
-    // Obtener los eventos a consultar
+    // Obtener los eventos a consultar: TODOS los eventos activos 'A LA VENTA'
+    // (los que aún no tengan urlBase se autodescubren automáticamente en Chrome)
     let eventsToScrape: any[] = [];
     if (targetUrl) {
       eventsToScrape = [{ urlBase: targetUrl }];
@@ -322,8 +337,7 @@ export async function GET(request: Request) {
       const allEvents = await fetchEventosFromSheets();
       eventsToScrape = allEvents.filter((e) =>
         Boolean(
-          e.urlBase &&
-          e.urlBase.includes('/shows/') &&
+          !e.archivado &&
           (e.enVenta === true || String(e.enVenta).toLowerCase() === 'true')
         )
       );

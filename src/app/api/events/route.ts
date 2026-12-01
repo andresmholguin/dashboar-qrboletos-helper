@@ -100,22 +100,25 @@ export async function PATCH(request: Request) {
     }
 
     const body = await request.json();
-    const { id, favorito, localidades, archivado, enVenta } = body;
+    const { id, rowId, favorito, localidades, archivado, enVenta } = body;
 
-    if (!id) {
+    if (!id && !rowId) {
       return NextResponse.json(
         { success: false, error: 'Falta el campo requerido (id).' },
         { status: 400 }
       );
     }
 
+    const targetId = String(id || rowId);
+    const rowIdHint = rowId ? String(rowId) : undefined;
+
     let success = false;
     if (favorito !== undefined) {
-      success = await updateEventoFavoritoInSheets(id, favorito);
+      success = await updateEventoFavoritoInSheets(targetId, favorito, rowIdHint);
     } else if (archivado !== undefined) {
-      success = await updateEventoArchivadoInSheets(id, Boolean(archivado), enVenta);
+      success = await updateEventoArchivadoInSheets(targetId, Boolean(archivado), enVenta, rowIdHint);
     } else if (localidades !== undefined) {
-      success = await updateEventoLocalidadesInSheets(id, localidades);
+      success = await updateEventoLocalidadesInSheets(targetId, localidades, rowIdHint);
     } else {
       return NextResponse.json(
         { success: false, error: 'Se debe proporcionar favorito, archivado o localidades para actualizar.' },
@@ -152,15 +155,16 @@ export async function DELETE(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
+    const rowId = searchParams.get('rowId') || undefined;
 
-    if (!id) {
+    if (!id && !rowId) {
       return NextResponse.json(
         { success: false, error: 'Se requiere el parámetro "id".' },
         { status: 400 }
       );
     }
 
-    const success = await deleteEventoInSheets(id);
+    const success = await deleteEventoInSheets(id || rowId || '', rowId);
     if (success) {
       return NextResponse.json({ success: true });
     } else {

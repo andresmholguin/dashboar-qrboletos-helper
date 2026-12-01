@@ -158,13 +158,14 @@ export async function fetchEventosFromSheets(): Promise<Evento[]> {
 
   const eventos: Evento[] = [];
 
+  const hasIdHeader = rows[0]?.[0]?.toString().trim().toUpperCase() === 'ID';
+
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (!row || row.length === 0) continue;
 
     // Detectar si la fila tiene el formato nuevo (Columna A = ID) o legado (Columna A = Nombre)
-    // Si row[0] es un número de ID (ej: "2991"), es el formato nuevo.
-    const isNewFormat = row.length >= 10 && (/^\d+$/.test(row[0]) || rows[0][0] === 'ID');
+    const isNewFormat = hasIdHeader || (row.length >= 10 && /^\d+$/.test((row[0] || '').toString().trim()));
 
     let idVal = '';
     let nombreVal = '';
@@ -181,31 +182,44 @@ export async function fetchEventosFromSheets(): Promise<Evento[]> {
 
     if (isNewFormat) {
       // Formato Nuevo (A: ID, B: Nombre, C: Fecha, D: Promoter, E: Event, F: Show, G: URL Base, H: Creación, I: Favorito, J: Localidades, K: Imagen, L: Enlace)
-      idVal = row[0] || (i + 1).toString();
-      nombreVal = row[1] || 'Evento sin nombre';
-      fechaVal = row[2] || '';
-      promoterVal = row[3] || '';
-      eventIdVal = row[4] || '';
-      showIdVal = row[5] || '';
-      urlBaseVal = row[6] || '';
-      fechaCreacionVal = row[7] || '';
-      favoritoVal = row[8] === 'SI';
+      idVal = (row[0] || '').toString().trim();
+      nombreVal = (row[1] || '').toString().trim();
+      fechaVal = (row[2] || '').toString().trim();
+      promoterVal = (row[3] || '').toString().trim();
+      eventIdVal = (row[4] || '').toString().trim();
+      showIdVal = (row[5] || '').toString().trim();
+      urlBaseVal = (row[6] || '').toString().trim();
+      fechaCreacionVal = (row[7] || '').toString().trim();
+      favoritoVal = (row[8] || '').toString().trim().toUpperCase() === 'SI';
       localidadesRaw = row[9] || '';
-      imageVal = row[10] || '';
-      enlaceVal = row[11] || '';
+      imageVal = (row[10] || '').toString().trim();
+      enlaceVal = (row[11] || '').toString().trim();
     } else {
       // Formato legado (A: Nombre, B: Fecha, C: Promoter, D: Event, E: Show, F: URL Base, G: Creación, H: Favorito, I: Localidades, J: Imagen)
       idVal = (i + 1).toString();
-      nombreVal = row[0] || 'Evento sin nombre';
-      fechaVal = row[1] || '';
-      promoterVal = row[2] || '';
-      eventIdVal = row[3] || '';
-      showIdVal = row[4] || '';
-      urlBaseVal = row[5] || '';
-      fechaCreacionVal = row[6] || '';
-      favoritoVal = row[7] === 'SI';
+      nombreVal = (row[0] || '').toString().trim();
+      fechaVal = (row[1] || '').toString().trim();
+      promoterVal = (row[2] || '').toString().trim();
+      eventIdVal = (row[3] || '').toString().trim();
+      showIdVal = (row[4] || '').toString().trim();
+      urlBaseVal = (row[5] || '').toString().trim();
+      fechaCreacionVal = (row[6] || '').toString().trim();
+      favoritoVal = (row[7] || '').toString().trim().toUpperCase() === 'SI';
       localidadesRaw = row[8] || '';
-      imageVal = row[9] || '';
+      imageVal = (row[9] || '').toString().trim();
+    }
+
+    // Ignorar filas vacías o corruptas/fantasma (p. ej. borradas parcialmente o con "Evento sin nombre")
+    const isGhostName = !nombreVal || nombreVal.toLowerCase() === 'evento sin nombre';
+    const hasCoreIdentity = Boolean(promoterVal || eventIdVal || showIdVal || urlBaseVal || enlaceVal);
+    if (isGhostName && !hasCoreIdentity) {
+      continue;
+    }
+    if (!nombreVal) {
+      continue;
+    }
+    if (!idVal) {
+      idVal = (i + 1).toString();
     }
 
     let localidadesParsed: Localidad[] | undefined = undefined;
@@ -321,56 +335,111 @@ export async function addEventoToSheets(evento: Omit<Evento, 'rowId'>): Promise<
 }
 
 /**
- * Resuelve la fila física en Google Sheets dado un rowId o id de evento.
+ * Resuelve la fila física en Google Sheets dado un id de evento y opcionalmente su rowId físico.
+ * Retorna null si la fila no existe (evitando escribir en filas vacías o incorrectas).
  */
-async function resolveRowIndex(targetId: string, sheets: any, spreadsheetId: string): Promise<string> {
-  // Si ya es un índice numérico pequeño (ej. "2", "3"), lo verificamos
-  if (/^\d+$/.test(targetId) && parseInt(targetId, 10) < 500) {
-    return targetId;
-  }
-  // Buscamos la fila coincidente en las columnas A hasta G
+async function resolveRowIndex(
+  targetId: string,
+  sheets: any,
+  spreadsheetId: string,
+  rowIdHint?: string
+): Promise<string | null> {
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
       range: `${SHEET_NAME}!A:G`,
     });
     const rows = res.data.values || [];
-    const cleanTarget = targetId.trim().toLowerCase();
+    const cleanTarget = (targetId || '').trim().toLowerCase();
 
+    // 1. Si nos pasaron rowIdHint explícito, validar que la fila exista y corresponda al evento
+    if (rowIdHint && /^\d+$/.test(rowIdHint.trim())) {
+      const hintNum = parseInt(rowIdHint.trim(), 10);
+      if (hintNum >= 2 && hintNum <= rows.length) {
+        const hintRow = rows[hintNum - 1];
+        const hintColA = hintRow?.[0]?.toString().trim().toLowerCase() || '';
+        const hintColB = hintRow?.[1]?.toString().trim() || '';
+        if (hintColB && (!cleanTarget || hintColA === cleanTarget || cleanTarget === String(hintNum))) {
+          return String(hintNum);
+        }
+      }
+    }
+
+    if (!cleanTarget) return null;
+
+    // 2. Búsqueda EXACTA por columna A (ID oficial) en todas las filas primero
     for (let i = 1; i < rows.length; i++) {
-      const colA = rows[i]?.[0]?.toString().trim().toLowerCase(); // ID
-      const colB = rows[i]?.[1]?.toString().trim().toLowerCase(); // Nombre
-      const colE = rows[i]?.[4]?.toString().trim().toLowerCase(); // Event ID
-      const colF = rows[i]?.[5]?.toString().trim().toLowerCase(); // Show ID
-      const colG = rows[i]?.[6]?.toString().trim().toLowerCase(); // URL base
+      const colA = rows[i]?.[0]?.toString().trim().toLowerCase();
+      if (colA && colA === cleanTarget) {
+        return (i + 1).toString();
+      }
+    }
 
+    // 3. Búsqueda EXACTA por Show ID, Event ID, URL base o Nombre
+    for (let i = 1; i < rows.length; i++) {
+      const colB = rows[i]?.[1]?.toString().trim().toLowerCase();
+      const colE = rows[i]?.[4]?.toString().trim().toLowerCase();
+      const colF = rows[i]?.[5]?.toString().trim().toLowerCase();
+      const colG = rows[i]?.[6]?.toString().trim().toLowerCase();
       if (
-        colA === cleanTarget ||
-        (colF && cleanTarget.includes(colF)) ||
-        (colE && cleanTarget.includes(colE)) ||
-        (colG && (cleanTarget === colG || cleanTarget.includes(colG))) ||
-        (colB && (cleanTarget === colB || cleanTarget.includes(colB)))
+        (colF && colF === cleanTarget) ||
+        (colE && colE === cleanTarget) ||
+        (colG && colG === cleanTarget) ||
+        (colB && colB === cleanTarget)
       ) {
         return (i + 1).toString();
+      }
+    }
+
+    // 4. Búsqueda parcial (ej. targetId compuesto "eventId-showId")
+    for (let i = 1; i < rows.length; i++) {
+      const colB = rows[i]?.[1]?.toString().trim().toLowerCase();
+      const colE = rows[i]?.[4]?.toString().trim().toLowerCase();
+      const colF = rows[i]?.[5]?.toString().trim().toLowerCase();
+      const colG = rows[i]?.[6]?.toString().trim().toLowerCase();
+      if (
+        (colF && colF.length >= 4 && cleanTarget.includes(colF)) ||
+        (colE && colE.length >= 4 && cleanTarget.includes(colE)) ||
+        (colG && colG.length >= 10 && cleanTarget.includes(colG)) ||
+        (colB && colB.length >= 4 && cleanTarget.includes(colB))
+      ) {
+        return (i + 1).toString();
+      }
+    }
+
+    // 5. Último recurso: si targetId es un número de fila válido que realmente tiene datos
+    if (/^\d+$/.test(cleanTarget)) {
+      const idxNum = parseInt(cleanTarget, 10);
+      if (idxNum >= 2 && idxNum <= rows.length && rows[idxNum - 1]?.length) {
+        return String(idxNum);
       }
     }
   } catch (e) {
     console.error('Error resolviendo row index:', e);
   }
-  return targetId;
+  return null;
 }
 
 /**
  * Actualiza el estado de Favorito en Google Sheets para un evento.
  */
-export async function updateEventoFavoritoInSheets(idOrRowId: string, favorito: boolean): Promise<boolean> {
+export async function updateEventoFavoritoInSheets(
+  idOrRowId: string,
+  favorito: boolean,
+  rowIdHint?: string
+): Promise<boolean> {
   if (!isSheetsConfigured()) {
     throw new Error('Google Sheets no está configurado.');
   }
 
   const sheets = getSheetsInstance();
   const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
-  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId);
+  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId, rowIdHint);
+
+  if (!rowId) {
+    console.error(`No se encontró una fila válida para actualizar favorito de '${idOrRowId}'`);
+    return false;
+  }
 
   // Columna I es Favorito
   const cellRange = `${SHEET_NAME}!I${rowId}`;
@@ -394,14 +463,24 @@ export async function updateEventoFavoritoInSheets(idOrRowId: string, favorito: 
 /**
  * Actualiza el estado de archivado en Google Sheets para un evento (Columna M).
  */
-export async function updateEventoArchivadoInSheets(idOrRowId: string, archivado: boolean, enVenta?: boolean): Promise<boolean> {
+export async function updateEventoArchivadoInSheets(
+  idOrRowId: string,
+  archivado: boolean,
+  enVenta?: boolean,
+  rowIdHint?: string
+): Promise<boolean> {
   if (!isSheetsConfigured()) {
     throw new Error('Google Sheets no está configurado.');
   }
 
   const sheets = getSheetsInstance();
   const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
-  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId);
+  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId, rowIdHint);
+
+  if (!rowId) {
+    console.error(`No se encontró una fila válida para actualizar archivado de '${idOrRowId}'`);
+    return false;
+  }
 
   // Columna M es Estado Venta
   const cellRange = `${SHEET_NAME}!M${rowId}`;
@@ -424,18 +503,23 @@ export async function updateEventoArchivadoInSheets(idOrRowId: string, archivado
 }
 
 /**
- * Elimina un evento de la hoja limpiando el rango de su fila.
+ * Elimina un evento de la hoja limpiando TODAS sus columnas (A hasta Z) para no dejar filas fantasma.
  */
-export async function deleteEventoInSheets(idOrRowId: string): Promise<boolean> {
+export async function deleteEventoInSheets(idOrRowId: string, rowIdHint?: string): Promise<boolean> {
   if (!isSheetsConfigured()) {
     throw new Error('Google Sheets no está configurado.');
   }
 
   const sheets = getSheetsInstance();
   const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
-  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId);
+  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId, rowIdHint);
 
-  const rowRange = `${SHEET_NAME}!A${rowId}:L${rowId}`;
+  if (!rowId) {
+    console.error(`No se encontró una fila válida para eliminar '${idOrRowId}'`);
+    return false;
+  }
+
+  const rowRange = `${SHEET_NAME}!A${rowId}:Z${rowId}`;
 
   try {
     await sheets.spreadsheets.values.clear({
@@ -452,16 +536,20 @@ export async function deleteEventoInSheets(idOrRowId: string): Promise<boolean> 
 /**
  * Guarda o actualiza las localidades de un evento en Google Sheets.
  */
-export async function updateEventoLocalidadesInSheets(idOrRowId: string, localidades: Localidad[]): Promise<boolean> {
+export async function updateEventoLocalidadesInSheets(
+  idOrRowId: string,
+  localidades: Localidad[],
+  rowIdHint?: string
+): Promise<boolean> {
   if (!isSheetsConfigured()) {
     throw new Error('Google Sheets no está configurado.');
   }
 
   const sheets = getSheetsInstance();
   const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
-  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId);
+  const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId, rowIdHint);
 
-  if (!/^\d+$/.test(rowId)) {
+  if (!rowId || !/^\d+$/.test(rowId)) {
     // Si no se encontró la fila física directamente, intentar buscar por eventos completos
     const allEvents = await fetchEventosFromSheets();
     const match = allEvents.find(
@@ -470,7 +558,7 @@ export async function updateEventoLocalidadesInSheets(idOrRowId: string, localid
              (e.nombre && idOrRowId.toLowerCase().includes(e.nombre.toLowerCase()))
     );
     if (match && match.rowId && /^\d+$/.test(match.rowId)) {
-      return updateEventoLocalidadesInSheets(match.rowId, localidades);
+      return updateEventoLocalidadesInSheets(match.rowId, localidades, match.rowId);
     }
     console.error(`No se pudo resolver una fila válida para el evento '${idOrRowId}'`);
     return false;
@@ -528,7 +616,7 @@ export async function updateEventoMetadataInSheets(
   const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
   const rowId = await resolveRowIndex(idOrRowId, sheets, spreadsheetId);
 
-  if (!/^\d+$/.test(rowId)) {
+  if (!rowId || !/^\d+$/.test(rowId)) {
     console.error(`No se pudo resolver una fila válida para el evento '${idOrRowId}'`);
     return false;
   }
@@ -844,17 +932,11 @@ export async function syncEventsFromCatalog(): Promise<{
       addedCount++;
     }
 
-    // Si ya existía en Sheets, preservamos su estado manual exacto (ARCHIVADO, EN CONFIGURACION o A LA VENTA)
-    // Si es un evento nuevo de la API remota: 'A LA VENTA'
+    // Si el evento ya aparece en la API oficial de Catálogo (publicado), se promueve a 'A LA VENTA'
+    // (solo se respeta 'ARCHIVADO' si fue archivado manualmente).
     let remoteEstado = 'A LA VENTA';
-    if (existing) {
-      if (existing.archivado) {
-        remoteEstado = 'ARCHIVADO';
-      } else if (existing.enVenta === false) {
-        remoteEstado = 'EN CONFIGURACION';
-      } else {
-        remoteEstado = 'A LA VENTA';
-      }
+    if (existing && existing.archivado) {
+      remoteEstado = 'ARCHIVADO';
     }
 
     const row = [
@@ -881,6 +963,7 @@ export async function syncEventsFromCatalog(): Promise<{
   // 3.1. PRESERVAR EVENTOS NO LISTADOS A VENTA:
   // Se preserva exactamente el estado actual configurado en Sheets (ARCHIVADO, A LA VENTA o EN CONFIGURACION)
   for (const existing of currentEvents) {
+    if (!existing.nombre || existing.nombre.trim().toLowerCase() === 'evento sin nombre') continue;
     const key = existing.id || existing.rowId || existing.nombre;
     if (existing.id && seenIds.has(existing.id)) continue;
     if (!matchedExistingKeys.has(key)) {

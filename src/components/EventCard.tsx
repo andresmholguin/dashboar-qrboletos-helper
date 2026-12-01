@@ -25,13 +25,13 @@ interface EventCardProps {
   evento: Evento;
   availability?: EventAvailabilitySummary;
   isAvailabilityLoading?: boolean;
-  onToggleFavorite: (id: string, currentStatus: boolean) => void;
-  onDeleteEvent: (id: string) => void;
+  onToggleFavorite: (id: string, currentStatus: boolean, rowId?: string) => void;
+  onDeleteEvent: (id: string, rowId?: string) => void;
   onOpenLocalities: (evento: Evento) => void;
   onOpenArtworks?: (evento: Evento) => void;
   onConfigureSettings?: (evento: Evento) => void;
   onCheckAvailability?: (evento: Evento) => void;
-  onArchiveEvent?: (id: string, archivado: boolean) => void;
+  onArchiveEvent?: (id: string, archivado: boolean, rowId?: string) => void;
 }
 
 export default function EventCard({
@@ -52,16 +52,18 @@ export default function EventCard({
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (evento.id) {
-      onToggleFavorite(evento.id, evento.favorito);
+    const targetId = evento.id || evento.rowId;
+    if (targetId) {
+      onToggleFavorite(targetId, evento.favorito, evento.rowId);
     }
   };
 
   const handleDeleteClick = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setIsMenuOpen(false);
-    if (evento.id && confirm(`¿Estás seguro de que deseas eliminar "${evento.nombre}"?`)) {
-      onDeleteEvent(evento.id);
+    const targetId = evento.id || evento.rowId;
+    if (targetId && confirm(`¿Estás seguro de que deseas eliminar "${evento.nombre}"?`)) {
+      onDeleteEvent(targetId, evento.rowId);
     }
   };
 
@@ -86,6 +88,9 @@ export default function EventCard({
     rawImg = `https://d1bw1k6fnbki29.cloudfront.net/eventos/${evento.id}/home.jpg`;
   }
   const imageSrc = rawImg;
+  useEffect(() => {
+    setImgError(false);
+  }, [imageSrc]);
   const isArchived = Boolean(evento.archivado);
   const eventEndTime = evento.fecha ? getEventEndOfDayTimestamp(evento.fecha) : Infinity;
   const isFinalized = eventEndTime !== Infinity && Date.now() > eventEndTime;
@@ -294,7 +299,7 @@ export default function EventCard({
                       type="button"
                       onClick={() => {
                         setIsMenuOpen(false);
-                        onArchiveEvent(evento.id || evento.rowId || '', !isArchived);
+                        onArchiveEvent(evento.id || evento.rowId || '', !isArchived, evento.rowId);
                       }}
                       className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer"
                     >

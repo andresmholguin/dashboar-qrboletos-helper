@@ -65,7 +65,7 @@ export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [isArchiveExpanded, setIsArchiveExpanded] = useState(false);
   const [availabilityShow, setAvailabilityShow] = useState<{ id: number | string; name: string } | null>(null);
-  const [selectedTab, setSelectedTab] = useState<'todos' | 'a_la_venta' | 'en_configuracion' | 'archivados'>('a_la_venta');
+  const [selectedTab, setSelectedTab] = useState<'todos' | 'a_la_venta' | 'en_configuracion' | 'archivados'>('todos');
   const [artworksEvento, setArtworksEvento] = useState<Evento | null>(null);
   const [settingsEvento, setSettingsEvento] = useState<Evento | null>(null);
   const [catalogSummary, setCatalogSummary] = useState<Record<string, EventAvailabilitySummary>>({});
@@ -170,8 +170,13 @@ export default function Home() {
         setIsSheetsMode(data.isSheets);
 
         if (data.isSheets) {
-          // Aceptar todos los eventos con nombre válido
-          const validEvents = data.events.filter((e: Evento) => e.nombre && e.nombre.trim() !== '');
+          // Aceptar todos los eventos con nombre válido (descartar posibles filas fantasma)
+          const validEvents = data.events.filter(
+            (e: Evento) =>
+              e.nombre &&
+              e.nombre.trim() !== '' &&
+              e.nombre.trim().toLowerCase() !== 'evento sin nombre'
+          );
           setEventos(validEvents);
         } else {
           // Fallback a Local Storage
@@ -419,40 +424,50 @@ export default function Home() {
   };
 
   // Alternar favorito
-  const handleToggleFavorite = async (id: string, currentStatus: boolean) => {
+  const handleToggleFavorite = async (id: string, currentStatus: boolean, rowId?: string) => {
     const nuevoEstado = !currentStatus;
+    const isSameEvent = (e: Evento) =>
+      rowId && e.rowId ? e.rowId === rowId : e.id === id;
 
     if (isSheetsMode) {
-      // Modificar en Google Sheets
+      // Modificar en Google Sheets enviando id y rowId exacto
       const res = await fetch('/api/events', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, favorito: nuevoEstado }),
+        body: JSON.stringify({ id, rowId, favorito: nuevoEstado }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         alert('Error al actualizar favorito en Google Sheets.');
         return;
       }
-      // Actualizar estado local
-      setEventos(
-        eventos.map((e) => (e.id === id ? { ...e, favorito: nuevoEstado } : e))
+      // Actualizar estado local con actualización funcional
+      setEventos((prev) =>
+        prev.map((e) => (isSameEvent(e) ? { ...e, favorito: nuevoEstado } : e))
       );
     } else {
       // Modificar localmente
-      const actualizados = eventos.map((e) =>
-        e.id === id ? { ...e, favorito: nuevoEstado } : e
-      );
-      setEventos(actualizados);
-      localStorage.setItem('qrboletos_local_events', JSON.stringify(actualizados));
+      setEventos((prev) => {
+        const actualizados = prev.map((e) =>
+          isSameEvent(e) ? { ...e, favorito: nuevoEstado } : e
+        );
+        localStorage.setItem('qrboletos_local_events', JSON.stringify(actualizados));
+        return actualizados;
+      });
     }
   };
 
   // Eliminar evento
-  const handleDeleteEvent = async (id: string) => {
+  const handleDeleteEvent = async (id: string, rowId?: string) => {
+    const isSameEvent = (e: Evento) =>
+      rowId && e.rowId ? e.rowId === rowId : e.id === id;
+
     if (isSheetsMode) {
       // Eliminar de Google Sheets
-      const res = await fetch(`/api/events?id=${id}`, {
+      const query = rowId
+        ? `id=${encodeURIComponent(id)}&rowId=${encodeURIComponent(rowId)}`
+        : `id=${encodeURIComponent(id)}`;
+      const res = await fetch(`/api/events?${query}`, {
         method: 'DELETE',
       });
       const data = await res.json();
@@ -461,18 +476,22 @@ export default function Home() {
         return;
       }
       // Actualizar estado local
-      setEventos(eventos.filter((e) => e.id !== id));
+      setEventos((prev) => prev.filter((e) => !isSameEvent(e)));
     } else {
       // Eliminar localmente
-      const actualizados = eventos.filter((e) => e.id !== id);
-      setEventos(actualizados);
-      localStorage.setItem('qrboletos_local_events', JSON.stringify(actualizados));
+      setEventos((prev) => {
+        const actualizados = prev.filter((e) => !isSameEvent(e));
+        localStorage.setItem('qrboletos_local_events', JSON.stringify(actualizados));
+        return actualizados;
+      });
     }
   };
 
   // Archivar o restaurar evento
-  const handleArchiveEvent = async (id: string, nuevoEstado: boolean) => {
-    const targetEvento = eventos.find((e) => e.id === id || e.rowId === id);
+  const handleArchiveEvent = async (id: string, nuevoEstado: boolean, rowId?: string) => {
+    const isSameEvent = (e: Evento) =>
+      rowId && e.rowId ? e.rowId === rowId : (e.id === id || e.rowId === id);
+    const targetEvento = eventos.find(isSameEvent);
     // Al restaurar: si tiene enlace público, regresa a A la Venta; si no, a Configuración
     const shouldBeOnSale = nuevoEstado ? false : Boolean(targetEvento?.enlace && targetEvento.enlace.includes('qrboletos.com/event'));
 
@@ -483,6 +502,7 @@ export default function Home() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id,
+            rowId,
             archivado: nuevoEstado,
             enVenta: shouldBeOnSale,
           }),
@@ -499,12 +519,12 @@ export default function Home() {
     }
     setEventos((prev) =>
       prev.map((e) =>
-        e.id === id || e.rowId === id
+        isSameEvent(e)
           ? { ...e, archivado: nuevoEstado, enVenta: shouldBeOnSale }
           : e
       )
     );
-    if (selectedEvento && (selectedEvento.id === id || selectedEvento.rowId === id)) {
+    if (selectedEvento && isSameEvent(selectedEvento)) {
       setSelectedEvento({ ...selectedEvento, archivado: nuevoEstado, enVenta: shouldBeOnSale });
     }
     setSyncToast(

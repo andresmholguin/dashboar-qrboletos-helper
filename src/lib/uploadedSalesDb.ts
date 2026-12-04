@@ -691,6 +691,34 @@ export function mergeUploadedOrderRows(
 // AGREGACIÓN CONSOLIDADA COMPATIBLE CON /informes, PDF Y EXCEL
 // ============================================================================
 
+export function getLocalitySortRank(rawName: string): [number, number, string] {
+  const clean = normalizeHeader(rawName);
+  const numMatch = clean.match(/\d+/);
+  const num = numMatch ? parseInt(numMatch[0], 10) : 0;
+
+  if (clean.includes('restringid') || clean.includes('visual') || clean.includes('vista')) {
+    return [9, num, clean];
+  }
+  if (clean.includes('platea') || clean === 'plata') {
+    return [0, num, clean];
+  }
+  if (/\bvip\b/.test(clean) || clean.startsWith('vip')) {
+    return [1, num, clean];
+  }
+  if (clean.includes('preferencial') || clean.startsWith('pref')) {
+    return [2, num, clean];
+  }
+  return [3, num, clean];
+}
+
+export function compareLocalities(aName: string, bName: string): number {
+  const [ga, na, sa] = getLocalitySortRank(aName);
+  const [gb, nb, sb] = getLocalitySortRank(bName);
+  if (ga !== gb) return ga - gb;
+  if (na !== nb) return na - nb;
+  return sa.localeCompare(sb, 'es');
+}
+
 export function extractPulepFromText(text: string): string {
   const m = String(text || '').match(/PULEP\s*[:#-]?\s*([A-Z0-9]{5,8})/i);
   return m ? m[1].toUpperCase() : '';
@@ -934,7 +962,7 @@ export function aggregateRowsToReports(
     }
 
     const resumenLocalidades = Array.from(locMap.values())
-      .sort((a, b) => b.totalBoletos - a.totalBoletos)
+      .sort((a, b) => compareLocalities(a.localidad, b.localidad))
       .map((l) => ({
         localidad: l.localidad,
         vendidas: String(l.totalBoletos),
@@ -946,7 +974,7 @@ export function aggregateRowsToReports(
       }));
 
     const detalleCanales = Array.from(channelMap.values())
-      .sort((a, b) => a.localidad.localeCompare(b.localidad) || b.cantidad - a.cantidad)
+      .sort((a, b) => compareLocalities(a.localidad, b.localidad) || b.cantidad - a.cantidad)
       .map((c) => {
         const unitEnt = c.cantidad > 0 ? c.totalEntradas / c.cantidad : 0;
         const unitSrv = c.cantidad > 0 ? c.totalServicio / c.cantidad : 0;

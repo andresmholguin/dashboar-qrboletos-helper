@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { getWhatsAppSetting, setWhatsAppSetting } from '@/lib/whatsappDb';
+import { compareLocalities } from '@/lib/uploadedSalesDb';
 import { PersistentCampaign } from '@/services/whatsappCampaigns';
 
 interface LocalitySummary {
@@ -1217,7 +1218,9 @@ export default function ReportsView({ onBack }: ReportsViewProps) {
               <div className="divide-y divide-slate-200 dark:divide-slate-800/80">
                 {filteredEvents.map((ev, idx) => {
                   const isExpanded = !!expandedEvents[idx];
-                  const resumen = ev.resumenLocalidades || [];
+                  const resumen = [...(ev.resumenLocalidades || [])].sort((a, b) =>
+                    compareLocalities(a.localidad, b.localidad)
+                  );
 
                   const evPagados = resumen.reduce((acc, l) => acc + (l.boletosPagados !== undefined ? l.boletosPagados : parseNum(l.vendidas)), 0);
                   const evCortesias = resumen.reduce((acc, l) => acc + (l.cortesias || 0), 0);

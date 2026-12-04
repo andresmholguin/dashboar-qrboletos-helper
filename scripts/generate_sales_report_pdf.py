@@ -1349,6 +1349,34 @@ def main():
     if not isinstance(sales_data, list):
         sales_data = [sales_data]
 
+    # Ordenar localidades en orden canónico: PLATEA -> VIP 1..5 -> PREFERENCIAL 1..5 -> Otras -> VISUAL RESTRINGIDA
+    import re as _re
+    import unicodedata as _ud
+
+    def _loc_sort_key(item):
+        raw = str(item.get("localidad", "") if isinstance(item, dict) else item)
+        norm = _ud.normalize("NFD", raw.lower())
+        norm = "".join(ch for ch in norm if _ud.category(ch) != "Mn")
+        norm = _re.sub(r"[^a-z0-9]+", " ", norm).strip()
+        m = _re.search(r"\d+", norm)
+        num = int(m.group(0)) if m else 0
+        if "restringid" in norm or "visual" in norm or "vista" in norm:
+            return (9, num, norm)
+        if "platea" in norm or norm == "plata":
+            return (0, num, norm)
+        if _re.search(r"\bvip\b", norm) or norm.startswith("vip"):
+            return (1, num, norm)
+        if "preferencial" in norm or norm.startswith("pref"):
+            return (2, num, norm)
+        return (3, num, norm)
+
+    for ev in sales_data:
+        if isinstance(ev, dict):
+            if isinstance(ev.get("resumenLocalidades"), list):
+                ev["resumenLocalidades"] = sorted(ev["resumenLocalidades"], key=_loc_sort_key)
+            if isinstance(ev.get("detalleCanales"), list):
+                ev["detalleCanales"] = sorted(ev["detalleCanales"], key=_loc_sort_key)
+
     comparison_data = None
     if args.comparison_json and os.path.exists(args.comparison_json):
         try:

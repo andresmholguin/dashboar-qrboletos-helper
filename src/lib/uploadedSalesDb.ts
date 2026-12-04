@@ -281,6 +281,70 @@ export function parseMoneyNumber(val: any): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * Parsea cantidades de boletos conservando decimales exactos para pedidos con pagos divididos
+ * (ej. "1,50" -> 1.5, "0,333" -> 0.333, "1.50" -> 1.5). Nunca redondea por fila.
+ */
+export function parseQuantityNumber(val: any): number {
+  if (val === null || val === undefined || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+
+  let s = String(val).replace(/\s/g, '').trim();
+  if (!s) return 0;
+
+  const hasDot = s.includes('.');
+  const hasComma = s.includes(',');
+
+  if (hasDot && hasComma) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasComma && !hasDot) {
+    // En Cantidad, una coma única (ej. "1,50", "0,333", "2,5") es separador decimal
+    const parts = s.split(',');
+    if (parts.length === 2) {
+      s = s.replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasDot && !hasComma) {
+    // En Cantidad, un punto único (ej. "1.50", "0.333", "1.5") es decimal salvo si es >= 1000 con 3 dígitos exactos (ej. "1.000")
+    const parts = s.split('.');
+    if (parts.length > 2) {
+      s = s.replace(/\./g, '');
+    } else if (parts.length === 2 && parts[1].length === 3 && parts[0] !== '0' && parts[1] === '000') {
+      s = s.replace(/\./g, '');
+    }
+  }
+
+  const parsed = Number(s.replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Normaliza la suma acumulada de cantidades:
+ * - Si el resultado está a menos de 0.015 de un entero (ej. 1.5 + 1.5 = 3.0 o 0.333 * 3 = 0.999), devuelve el entero exacto.
+ * - Si realmente queda una fracción (ej. 1.5 al filtrar por un único método de pago), conserva hasta 2 decimales limpios.
+ */
+export function normalizeTicketSum(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  const rounded = Math.round(val);
+  if (Math.abs(val - rounded) < 0.015) {
+    return rounded;
+  }
+  return Math.round(val * 100) / 100;
+}
+
+export function formatTicketQty(val: number): string {
+  const n = normalizeTicketSum(val);
+  if (Number.isInteger(n)) {
+    return n.toLocaleString('es-CO');
+  }
+  return n.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
 export function parseExcelDateToIso(val: any): { raw: string; iso: string } {
   if (val === null || val === undefined || val === '') return { raw: '', iso: '' };
 
@@ -495,8 +559,14 @@ export async function parseUploadedSalesFile(file: File): Promise<{
     const estadoPedido = String(getField(rowObj, ['estado del pedido', 'estado']) || 'Aprobado').trim();
     const observaciones = String(getField(rowObj, ['observaciones del pedido', 'observaciones']) || '').trim();
 
-    const rawQty = parseMoneyNumber(getField(rowObj, ['cantidad', 'boletas', 'entradas']));
-    const cantidad = rawQty > 0 ? Math.round(rawQty) : 1;
+    const rawQtyCell = getField(rowObj, ['cantidad', 'boletas', 'entradas']);
+    const rawQty = parseQuantityNumber(rawQtyCell);
+    const cantidad =
+      rawQty > 0
+        ? rawQty
+        : String(rawQtyCell ?? '').trim() === ''
+        ? 1
+        : 0;
 
     const valorRaw = parseMoneyNumber(getField(rowObj, ['valor', 'valor entrada', 'valor entradas', 'subtotal']));
     const servicioRaw = parseMoneyNumber(getField(rowObj, ['servicio', 'valor servicio', 'cargo servicio']));
@@ -514,7 +584,12 @@ export async function parseUploadedSalesFile(file: File): Promise<{
     if (totalRaw > 0) {
       const diffDirect = Math.abs(sumDirect - totalRaw);
       const diffTimesQty = Math.abs(sumTimesQty - totalRaw);
-      if (cantidad > 1 && diffTimesQty < diffDirect && diffTimesQty <= Math.max(10, totalRaw * 0.03)) {
+      if (
+        cantidad > 0 &&
+        Math.abs(cantidad - 1) > 1e-6 &&
+        diffTimesQty < diffDirect &&
+        diffTimesQty <= Math.max(10, totalRaw * 0.03)
+      ) {
         // Valor y Servicio son unitarios -> multiplicar por Cantidad
         lineEntradas = valorRaw * cantidad;
         lineServicio = servicioRaw * cantidad;
@@ -963,19 +1038,25 @@ export function aggregateRowsToReports(
 
     const resumenLocalidades = Array.from(locMap.values())
       .sort((a, b) => compareLocalities(a.localidad, b.localidad))
-      .map((l) => ({
-        localidad: l.localidad,
-        vendidas: String(l.totalBoletos),
-        recaudoEntradas: formatCOP(l.recaudoEntradas),
-        recaudoServicio: formatCOP(l.recaudoServicio),
-        cortesias: l.cortesias,
-        boletosPagados: l.boletosPagados,
-        totalBoletos: l.totalBoletos,
-      }));
+      .map((l) => {
+        const cleanTotal = normalizeTicketSum(l.totalBoletos);
+        const cleanCortesias = normalizeTicketSum(l.cortesias);
+        const cleanPagados = normalizeTicketSum(l.boletosPagados);
+        return {
+          localidad: l.localidad,
+          vendidas: String(cleanTotal),
+          recaudoEntradas: formatCOP(l.recaudoEntradas),
+          recaudoServicio: formatCOP(l.recaudoServicio),
+          cortesias: cleanCortesias,
+          boletosPagados: cleanPagados,
+          totalBoletos: cleanTotal,
+        };
+      });
 
     const detalleCanales = Array.from(channelMap.values())
       .sort((a, b) => compareLocalities(a.localidad, b.localidad) || b.cantidad - a.cantidad)
       .map((c) => {
+        const cleanCant = normalizeTicketSum(c.cantidad);
         const unitEnt = c.cantidad > 0 ? c.totalEntradas / c.cantidad : 0;
         const unitSrv = c.cantidad > 0 ? c.totalServicio / c.cantidad : 0;
         return {
@@ -984,7 +1065,7 @@ export function aggregateRowsToReports(
           referencia: c.referencia,
           canal: c.canal,
           cupon: c.cupon,
-          cantidad: String(c.cantidad),
+          cantidad: String(cleanCant),
           valorEntrada: formatCOP(unitEnt),
           totalEntradas: formatCOP(c.totalEntradas),
           valorServicio: formatCOP(unitSrv),
@@ -999,7 +1080,7 @@ export function aggregateRowsToReports(
         metodo: m.metodo,
         totalStr: formatCOP(m.total),
         totalNum: m.total,
-        boletos: m.boletos,
+        boletos: normalizeTicketSum(m.boletos),
         pedidos: m.pedidosSet.size,
       }));
 
@@ -1164,9 +1245,9 @@ export function aggregateRowsToReports(
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((d) => ({
           date: d.date,
-          boletos: d.boletos,
-          pagados: d.pagados,
-          cortesias: d.cortesias,
+          boletos: normalizeTicketSum(d.boletos),
+          pagados: normalizeTicketSum(d.pagados),
+          cortesias: normalizeTicketSum(d.cortesias),
           recaudo: d.recaudo,
           pedidos: d.pedidos.size,
         })),
@@ -1174,9 +1255,9 @@ export function aggregateRowsToReports(
         .sort((a, b) => b.recaudo - a.recaudo || b.boletos - a.boletos)
         .map((s) => ({
           vendedor: s.vendedor,
-          boletos: s.boletos,
-          pagados: s.pagados,
-          cortesias: s.cortesias,
+          boletos: normalizeTicketSum(s.boletos),
+          pagados: normalizeTicketSum(s.pagados),
+          cortesias: normalizeTicketSum(s.cortesias),
           recaudo: s.recaudo,
           pedidos: s.pedidos.size,
         })),
@@ -1184,7 +1265,7 @@ export function aggregateRowsToReports(
         .sort((a, b) => b.recaudo - a.recaudo || b.boletos - a.boletos)
         .map((p) => ({
           metodo: p.metodo,
-          boletos: p.boletos,
+          boletos: normalizeTicketSum(p.boletos),
           recaudo: p.recaudo,
           pedidos: p.pedidos.size,
         })),
@@ -1192,7 +1273,7 @@ export function aggregateRowsToReports(
         .sort((a, b) => b.boletos - a.boletos || b.recaudo - a.recaudo)
         .map((c) => ({
           cupon: c.cupon,
-          boletos: c.boletos,
+          boletos: normalizeTicketSum(c.boletos),
           recaudo: c.recaudo,
           pedidos: c.pedidos.size,
         })),
@@ -1200,7 +1281,7 @@ export function aggregateRowsToReports(
         .sort((a, b) => b.recaudo - a.recaudo || b.boletos - a.boletos)
         .map((c) => ({
           canal: c.canal,
-          boletos: c.boletos,
+          boletos: normalizeTicketSum(c.boletos),
           recaudo: c.recaudo,
           pedidos: c.pedidos.size,
         })),
@@ -1254,9 +1335,9 @@ export function downloadConsolidatedExcelClient(
       ev.meta.espectaculo,
       ev.meta.sitio,
       ev.meta.pulep || '',
-      pag,
-      cor,
-      tot,
+      normalizeTicketSum(pag),
+      normalizeTicketSum(cor),
+      normalizeTicketSum(tot),
       ent,
       srv,
       ent + srv,
@@ -1324,7 +1405,7 @@ export function downloadConsolidatedExcelClient(
         c.canal,
         c.cupon,
         c.isCortesia ? 'SI' : 'NO',
-        parseMoneyNumber(c.cantidad),
+        parseQuantityNumber(c.cantidad),
         parseMoneyNumber(c.valorEntrada),
         parseMoneyNumber(c.totalEntradas),
         parseMoneyNumber(c.valorServicio),

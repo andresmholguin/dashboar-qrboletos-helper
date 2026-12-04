@@ -43,6 +43,8 @@ import {
   aggregateRowsToReports,
   isApprovedOrderStatus,
   formatCOP,
+  formatTicketQty,
+  normalizeTicketSum,
   parseMoneyNumber,
   normalizeHeader,
   downloadConsolidatedExcelClient,
@@ -271,9 +273,9 @@ export default function UploadedReportsView() {
     return {
       eventosCount: targetDownloadEvents.length,
       totalPedidos,
-      pagados,
-      cortesias,
-      totalBoletos,
+      pagados: normalizeTicketSum(pagados),
+      cortesias: normalizeTicketSum(cortesias),
+      totalBoletos: normalizeTicketSum(totalBoletos),
       recaudoEntradas,
       recaudoServicio,
       recaudoTotal: recaudoEntradas + recaudoServicio,
@@ -473,9 +475,9 @@ export default function UploadedReportsView() {
         esc(ev.meta.sitio),
         esc(ev.meta.pulep),
         ev.pedidosUnicos,
-        pag,
-        cor,
-        tot,
+        normalizeTicketSum(pag),
+        normalizeTicketSum(cor),
+        normalizeTicketSum(tot),
         Math.round(ent),
         Math.round(srv),
         Math.round(ent + srv),
@@ -1126,6 +1128,9 @@ export default function UploadedReportsView() {
                     evEntradas += parseMoneyNumber(l.recaudoEntradas);
                     evServicio += parseMoneyNumber(l.recaudoServicio);
                   }
+                  evPagados = normalizeTicketSum(evPagados);
+                  evCortesias = normalizeTicketSum(evCortesias);
+                  evTotalBoletos = normalizeTicketSum(evTotalBoletos);
                   const evTotalCop = evEntradas + evServicio;
 
                   return (

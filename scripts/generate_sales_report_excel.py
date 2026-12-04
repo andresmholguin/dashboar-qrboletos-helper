@@ -29,15 +29,31 @@ def clean_currency(val_str):
         return 0
 
 def clean_int(val_str):
-    if not val_str:
+    if val_str is None or val_str == "":
         return 0
+    if isinstance(val_str, (int, float)):
+        r = round(float(val_str))
+        return int(r) if abs(float(val_str) - r) < 0.015 else round(float(val_str), 2)
     lines = [l.strip() for l in str(val_str).split("\n") if l.strip()]
     target = lines[-1] if lines else str(val_str)
-    digits = "".join(ch for ch in target if ch.isdigit() or ch == '-')
-    if not digits:
+    s = target.replace(" ", "").strip()
+    if "," in s and "." not in s:
+        parts = s.split(",")
+        if len(parts) == 2 and len(parts[1]) <= 2:
+            s = s.replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "." in s and "," not in s:
+        parts = s.split(".")
+        if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3 and parts[0] != "0"):
+            s = s.replace(".", "")
+    cleaned = "".join(ch for ch in s if ch.isdigit() or ch in ".-")
+    if not cleaned:
         return 0
     try:
-        return int(digits)
+        f = float(cleaned)
+        r = round(f)
+        return int(r) if abs(f - r) < 0.015 else round(f, 2)
     except:
         return 0
 

@@ -16,12 +16,13 @@ import {
   X,
   TrendingUp,
   Sun,
-  Moon
+  Moon,
+  Upload
 } from 'lucide-react';
 
 export interface AppSidebarShellProps {
   children: React.ReactNode;
-  activeNav?: 'eventos' | 'informes' | 'clientes' | 'masivos' | 'analitica' | 'docs';
+  activeNav?: 'eventos' | 'informes' | 'upload' | 'clientes' | 'masivos' | 'analitica' | 'docs';
   onSelectMasivosTab?: (tab: 'sender' | 'analytics') => void;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -61,7 +62,9 @@ export default function AppSidebarShell({
 
   const resolvedActive =
     activeNav ||
-    (pathname?.startsWith('/informes')
+    (pathname?.startsWith('/informes/upload')
+      ? 'upload'
+      : pathname?.startsWith('/informes')
       ? 'informes'
       : pathname?.startsWith('/clientes')
       ? 'clientes'
@@ -121,6 +124,12 @@ export default function AppSidebarShell({
       label: 'Informes & Ventas',
       href: '/informes',
       icon: BarChart3,
+    },
+    {
+      id: 'upload',
+      label: 'Subir Excel Ventas',
+      href: '/informes/upload',
+      icon: Upload,
     },
     {
       id: 'docs',

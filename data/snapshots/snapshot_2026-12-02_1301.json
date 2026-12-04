@@ -1,13 +1,13 @@
 {
-  "id": "snapshot_2026-12-01_0829",
-  "filename": "snapshot_2026-12-01_0829.json",
-  "createdAt": "2026-12-01T13:36:17.299Z",
-  "cotDate": "2026-12-01",
+  "id": "snapshot_2026-12-02_1301",
+  "filename": "snapshot_2026-12-02_1301.json",
+  "createdAt": "2026-12-02T18:01:33.094Z",
+  "cotDate": "2026-12-02",
   "weekKey": "2026-W49",
   "isMonday": false,
-  "label": "Martes 1 Dic (08:36)",
+  "label": "Miércoles 2 Dic (13:01)",
   "totalEvents": 8,
-  "totalBoletos": 3861,
+  "totalBoletos": 3890,
   "salesData": [
     {
       "meta": {
@@ -727,21 +727,21 @@
         },
         {
           "localidad": "PREFERENCIAL 2",
-          "vendidas": "30",
-          "recaudoEntradas": "COP 5.907.000",
-          "recaudoServicio": "COP 1.063.260",
+          "vendidas": "35",
+          "recaudoEntradas": "COP 7.307.000",
+          "recaudoServicio": "COP 1.315.260",
           "cortesias": 0,
-          "boletosPagados": 30,
-          "totalBoletos": 30
+          "boletosPagados": 35,
+          "totalBoletos": 35
         },
         {
           "localidad": "PREFERENCIAL 3",
-          "vendidas": "57",
-          "recaudoEntradas": "COP 10.331.000",
-          "recaudoServicio": "COP 2.039.580",
+          "vendidas": "59",
+          "recaudoEntradas": "COP 10.891.000",
+          "recaudoServicio": "COP 2.140.380",
           "cortesias": 0,
-          "boletosPagados": 57,
-          "totalBoletos": 57
+          "boletosPagados": 59,
+          "totalBoletos": 59
         },
         {
           "localidad": "PREFERENCIAL 4",
@@ -1594,11 +1594,11 @@
           "referencia": "PREFERENCIAL 2 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "0",
+          "cantidad": "5",
           "valorEntrada": "COP 280.000",
-          "totalEntradas": "COP 0",
+          "totalEntradas": "COP 1.400.000",
           "valorServicio": "COP 50.400",
-          "totalServicio": "COP 0",
+          "totalServicio": "COP 252.000",
           "isCortesia": false
         },
         {
@@ -1828,11 +1828,11 @@
           "referencia": "PREFERENCIAL 3 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "4",
+          "cantidad": "6",
           "valorEntrada": "COP 280.000",
-          "totalEntradas": "COP 1.120.000",
+          "totalEntradas": "COP 1.680.000",
           "valorServicio": "COP 50.400",
-          "totalServicio": "COP 201.600",
+          "totalServicio": "COP 302.400",
           "isCortesia": false
         },
         {
@@ -3477,7 +3477,7 @@
         },
         {
           "metodo": "Openpay (Medio de pago sin identificar) (49)",
-          "totalStr": "COP 30.451.000"
+          "totalStr": "COP 32.777.800"
         },
         {
           "metodo": "Openpay (PSE) (48)",
@@ -4685,12 +4685,12 @@
         },
         {
           "localidad": "PREFERENCIAL 4",
-          "vendidas": "13",
-          "recaudoEntradas": "COP 2.734.000",
-          "recaudoServicio": "COP 492.120",
+          "vendidas": "15",
+          "recaudoEntradas": "COP 3.294.000",
+          "recaudoServicio": "COP 592.920",
           "cortesias": 0,
-          "boletosPagados": 13,
-          "totalBoletos": 13
+          "boletosPagados": 15,
+          "totalBoletos": 15
         },
         {
           "localidad": "PREFERENCIAL 5",
@@ -5976,11 +5976,11 @@
           "referencia": "PREFERENCIAL 4 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "0",
+          "cantidad": "2",
           "valorEntrada": "COP 280.000",
-          "totalEntradas": "COP 0",
+          "totalEntradas": "COP 560.000",
           "valorServicio": "COP 50.400",
-          "totalServicio": "COP 0",
+          "totalServicio": "COP 100.800",
           "isCortesia": false
         },
         {
@@ -7404,7 +7404,7 @@
         },
         {
           "metodo": "Openpay (Tarjeta de Crédito) (47)",
-          "totalStr": "COP 49.360.620"
+          "totalStr": "COP 50.028.420"
         },
         {
           "metodo": "Pago por datáfono (68)",
@@ -7996,12 +7996,12 @@
         },
         {
           "localidad": "PLATEA",
-          "vendidas": "249",
-          "recaudoEntradas": "COP 84.064.000",
-          "recaudoServicio": "COP 15.239.520",
+          "vendidas": "261",
+          "recaudoEntradas": "COP 90.064.000",
+          "recaudoServicio": "COP 16.319.520",
           "cortesias": 0,
-          "boletosPagados": 249,
-          "totalBoletos": 249
+          "boletosPagados": 261,
+          "totalBoletos": 261
         },
         {
           "localidad": "PREFERENCIAL 1",
@@ -8032,12 +8032,12 @@
         },
         {
           "localidad": "PREFERENCIAL 4",
-          "vendidas": "75",
-          "recaudoEntradas": "COP 16.125.000",
-          "recaudoServicio": "COP 2.902.500",
+          "vendidas": "78",
+          "recaudoEntradas": "COP 16.965.000",
+          "recaudoServicio": "COP 3.053.700",
           "cortesias": 0,
-          "boletosPagados": 75,
-          "totalBoletos": 75
+          "boletosPagados": 78,
+          "totalBoletos": 78
         },
         {
           "localidad": "PREFERENCIAL 5",
@@ -8059,12 +8059,12 @@
         },
         {
           "localidad": "VIP 2",
-          "vendidas": "104",
-          "recaudoEntradas": "COP 31.900.000",
-          "recaudoServicio": "COP 5.778.000",
+          "vendidas": "107",
+          "recaudoEntradas": "COP 33.175.000",
+          "recaudoServicio": "COP 6.007.500",
           "cortesias": 0,
-          "boletosPagados": 104,
-          "totalBoletos": 104
+          "boletosPagados": 107,
+          "totalBoletos": 107
         },
         {
           "localidad": "VIP 3",
@@ -8086,12 +8086,12 @@
         },
         {
           "localidad": "VIP 5",
-          "vendidas": "74",
-          "recaudoEntradas": "COP 21.750.000",
-          "recaudoServicio": "COP 3.915.000",
+          "vendidas": "76",
+          "recaudoEntradas": "COP 22.600.000",
+          "recaudoServicio": "COP 4.068.000",
           "cortesias": 0,
-          "boletosPagados": 74,
-          "totalBoletos": 74
+          "boletosPagados": 76,
+          "totalBoletos": 76
         }
       ],
       "detalleCanales": [
@@ -8426,11 +8426,11 @@
           "referencia": "PLATEA FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "18",
+          "cantidad": "30",
           "valorEntrada": "COP 500.000",
-          "totalEntradas": "COP 9.000.000",
+          "totalEntradas": "COP 15.000.000",
           "valorServicio": "COP 90.000",
-          "totalServicio": "COP 1.620.000",
+          "totalServicio": "COP 2.700.000",
           "isCortesia": false
         },
         {
@@ -9557,11 +9557,11 @@
           "referencia": "PREFERENCIAL 4 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "20",
+          "cantidad": "23",
           "valorEntrada": "COP 280.000",
-          "totalEntradas": "COP 5.600.000",
+          "totalEntradas": "COP 6.440.000",
           "valorServicio": "COP 50.400",
-          "totalServicio": "COP 1.008.000",
+          "totalServicio": "COP 1.159.200",
           "isCortesia": false
         },
         {
@@ -10272,11 +10272,11 @@
           "referencia": "VIP 2 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "14",
+          "cantidad": "17",
           "valorEntrada": "COP 425.000",
-          "totalEntradas": "COP 5.950.000",
+          "totalEntradas": "COP 7.225.000",
           "valorServicio": "COP 76.500",
-          "totalServicio": "COP 1.071.000",
+          "totalServicio": "COP 1.300.500",
           "isCortesia": false
         },
         {
@@ -11208,11 +11208,11 @@
           "referencia": "VIP 5 FULL",
           "canal": "Sitio web",
           "cupon": "N/A",
-          "cantidad": "7",
+          "cantidad": "9",
           "valorEntrada": "COP 425.000",
-          "totalEntradas": "COP 2.975.000",
+          "totalEntradas": "COP 3.825.000",
           "valorServicio": "COP 76.500",
-          "totalServicio": "COP 535.500",
+          "totalServicio": "COP 688.500",
           "isCortesia": false
         },
         {
@@ -11319,15 +11319,15 @@
         },
         {
           "metodo": "Openpay (Medio de pago sin identificar) (49)",
-          "totalStr": "COP 121.256.360"
+          "totalStr": "COP 128.681.860"
         },
         {
           "metodo": "Openpay (PSE) (48)",
-          "totalStr": "COP 79.327.060"
+          "totalStr": "COP 80.514.060"
         },
         {
           "metodo": "Openpay (Tarjeta de Crédito) (47)",
-          "totalStr": "COP 109.904.800"
+          "totalStr": "COP 111.920.000"
         },
         {
           "metodo": "Pagado a promotor (46)",

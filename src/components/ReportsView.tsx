@@ -520,6 +520,13 @@ export default function ReportsView({ onBack }: ReportsViewProps) {
             <Send className="w-4 h-4" />
             <span>📱 Informes de Campañas Masivas WA ({whatsappReports.length})</span>
           </button>
+          <Link
+            href="/informes/upload"
+            className="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all text-indigo-300 hover:text-white bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>📤 Subir Excel Consolidado</span>
+          </Link>
         </div>
 
         <Link

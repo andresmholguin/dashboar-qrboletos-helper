@@ -764,11 +764,33 @@ def build_excel_report(all_events_sales, output_path):
 def main():
     parser = argparse.ArgumentParser(description="Generar informe de ventas de QRBoletos en Excel")
     parser.add_argument("--events-json", help="Ruta al archivo JSON con la lista de eventos o array JSON")
+    parser.add_argument("--sales-json", help="Ruta a JSON con salesData ya procesado (genera Excel directo sin abrir Chrome)")
     parser.add_argument("--target-url", help="URL de un evento individual para informe único")
     parser.add_argument("--output-excel", required=True, help="Ruta de destino del archivo .xlsx")
     parser.add_argument("--cdp-url", default="http://localhost:9222", help="URL de Chrome CDP")
     parser.add_argument("--json-out", action="store_true", help="Imprimir datos extraídos en JSON a stdout")
     args = parser.parse_args()
+
+    # Modo directo sin Chrome: generar libro Excel desde un JSON ya consolidado (ej. /informes/upload)
+    if args.sales_json:
+        try:
+            with open(args.sales_json, "r", encoding="utf-8") as f:
+                raw_sales = json.load(f)
+            all_sales_data = raw_sales.get("salesData", raw_sales) if isinstance(raw_sales, dict) else raw_sales
+            if not isinstance(all_sales_data, list) or len(all_sales_data) == 0:
+                log("El archivo --sales-json no contiene eventos en salesData.")
+                sys.exit(1)
+            build_excel_report(all_sales_data, args.output_excel)
+            if args.json_out:
+                print(json.dumps({
+                    "success": True,
+                    "totalEvents": len(all_sales_data),
+                    "excelPath": args.output_excel
+                }, ensure_ascii=False))
+            return
+        except Exception as e:
+            log(f"Error generando Excel directo desde --sales-json: {e}")
+            sys.exit(1)
 
     # Cargar lista de eventos a procesar
     events_to_process = []

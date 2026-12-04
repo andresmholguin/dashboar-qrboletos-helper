@@ -17,6 +17,48 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const targetUrls: string[] = body.targetUrls || [];
+    const providedSalesData: any[] | undefined = Array.isArray(body.salesData) ? body.salesData : undefined;
+
+    // Modo directo desde salesData ya consolidado (ej. /informes/upload): NO requiere Chrome ni Google Sheets
+    if (providedSalesData && providedSalesData.length > 0) {
+      const scratchDir = path.join(process.cwd(), 'scratch');
+      if (!fs.existsSync(scratchDir)) fs.mkdirSync(scratchDir, { recursive: true });
+      const ts = Date.now();
+      const tempSalesJsonPath = path.join(scratchDir, `temp_upload_sales_${ts}.json`);
+      const tempExcelPath = path.join(scratchDir, `Informe_Ventas_Subido_${ts}.xlsx`);
+      fs.writeFileSync(tempSalesJsonPath, JSON.stringify({ salesData: providedSalesData }, null, 2), 'utf-8');
+
+      const scriptPath = path.join(process.cwd(), 'scripts', 'generate_sales_report_excel.py');
+      const args = [scriptPath, '--sales-json', tempSalesJsonPath, '--output-excel', tempExcelPath];
+      const pythonProcess = spawn('python', args, {
+        cwd: process.cwd(),
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      });
+
+      let stderrData = '';
+      pythonProcess.stderr.on('data', (c) => { stderrData += c.toString(); });
+      const exitCode = await new Promise<number>((resolve) => { pythonProcess.on('close', resolve); });
+
+      try { if (fs.existsSync(tempSalesJsonPath)) fs.unlinkSync(tempSalesJsonPath); } catch {}
+
+      if (exitCode !== 0 || !fs.existsSync(tempExcelPath)) {
+        return new Response(
+          JSON.stringify({ success: false, error: stderrData || 'Error generando Excel consolidado.' }),
+          { status: 500, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const fileBuffer = fs.readFileSync(tempExcelPath);
+      try { fs.unlinkSync(tempExcelPath); } catch {}
+      const todayStr = new Date().toISOString().split('T')[0];
+      return new Response(fileBuffer, {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="Informe_Consolidado_Upload_${todayStr}.xlsx"`,
+          'Content-Length': fileBuffer.length.toString(),
+        },
+      });
+    }
 
     const tempExcelPath = path.join(process.cwd(), 'scratch', 'Informe_Ventas_QRBoletos.xlsx');
 

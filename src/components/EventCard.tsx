@@ -19,7 +19,13 @@ import {
   Ticket,
   Archive,
   BarChart3,
+  ChevronDown,
+  DollarSign,
+  Armchair,
+  Tag,
+  RefreshCw,
 } from 'lucide-react';
+import { compareLocalities } from '@/lib/uploadedSalesDb';
 
 interface EventCardProps {
   evento: Evento;
@@ -48,7 +54,12 @@ export default function EventCard({
 }: EventCardProps) {
   const [imgError, setImgError] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isTabsMenuOpen, setIsTabsMenuOpen] = useState(false);
+  const [isExtractingDiscounts, setIsExtractingDiscounts] = useState(false);
+  const [cachedDiscountUrls, setCachedDiscountUrls] = useState<string[] | null>(null);
+  const [bulkStatusMsg, setBulkStatusMsg] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const tabsMenuRef = useRef<HTMLDivElement>(null);
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -67,20 +78,23 @@ export default function EventCard({
     }
   };
 
-  // Cerrar menú al hacer clic fuera
+  // Cerrar menús al hacer clic fuera
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setIsMenuOpen(false);
       }
+      if (tabsMenuRef.current && !tabsMenuRef.current.contains(event.target as Node)) {
+        setIsTabsMenuOpen(false);
+      }
     };
-    if (isMenuOpen) {
+    if (isMenuOpen || isTabsMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, isTabsMenuOpen]);
 
   let rawImg = evento.imageUrl || (evento as any).imagen || '';
   // Si la imagen proviene del carrusel de banners horizontales (/banners/), sustituir por el afiche vertical canónico (720x639)
@@ -96,6 +110,128 @@ export default function EventCard({
   const isFinalized = eventEndTime !== Infinity && Date.now() > eventEndTime;
   const isOnSale = !isArchived && evento.enVenta !== false;
   const localitiesCount = evento.localidades?.length || 0;
+
+  // Localidades ordenadas canónicamente para abrir pestañas en orden limpio
+  const sortedLocalities = [...(evento.localidades || [])].sort((a, b) =>
+    compareLocalities(a.nombre || '', b.nombre || '')
+  );
+
+  const makeAbsoluteUrl = (rawUrl: string): string => {
+    if (!rawUrl) return '';
+    if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) return rawUrl;
+    let origin = 'https://dashboard.qrboletos.com';
+    if (evento.urlBase) {
+      try {
+        origin = new URL(evento.urlBase).origin;
+      } catch {
+        // default origin
+      }
+    }
+    return rawUrl.startsWith('/') ? `${origin}${rawUrl}` : `${origin}/${rawUrl}`;
+  };
+
+  const configTargets = sortedLocalities
+    .map((loc) => loc.links?.find((l) => l.label === 'Configuración')?.url || loc.url)
+    .filter((url): url is string => Boolean(url));
+
+  const priceTargets = sortedLocalities
+    .map((loc) => loc.links?.find((l) => l.label === 'Precios')?.url)
+    .filter((url): url is string => Boolean(url));
+
+  const seatTargets = sortedLocalities
+    .map((loc) => loc.links?.find((l) => l.label === 'Acomodación')?.url)
+    .filter((url): url is string => Boolean(url));
+
+  const showBulkMsg = (type: 'info' | 'error', text: string, ms = 4500) => {
+    setBulkStatusMsg({ type, text });
+    setTimeout(() => {
+      setBulkStatusMsg((prev) => (prev?.text === text ? null : prev));
+    }, ms);
+  };
+
+  const openUrlsInTabs = (targets: string[], typeLabel: string) => {
+    const absoluteUrls = targets.map(makeAbsoluteUrl).filter(Boolean);
+    if (absoluteUrls.length === 0) {
+      showBulkMsg('error', `No se encontraron enlaces de ${typeLabel}.`);
+      return;
+    }
+
+    showBulkMsg('info', `Abriendo ${absoluteUrls.length} pestañas de ${typeLabel}...`);
+
+    let blocked = false;
+    absoluteUrls.forEach((url, idx) => {
+      setTimeout(() => {
+        try {
+          const w = window.open(url, '_blank');
+          if (!w || w.closed || typeof w.closed === 'undefined') {
+            if (!blocked) {
+              blocked = true;
+              showBulkMsg('error', 'El navegador bloqueó algunas ventanas emergentes. Permite pop-ups.', 6000);
+            }
+          }
+        } catch {
+          if (!blocked) {
+            blocked = true;
+            showBulkMsg('error', 'El navegador bloqueó algunas ventanas emergentes.', 6000);
+          }
+        }
+      }, idx * 100);
+    });
+  };
+
+  const handleOpenAllDiscounts = async () => {
+    setIsTabsMenuOpen(false);
+    if (cachedDiscountUrls && cachedDiscountUrls.length > 0) {
+      openUrlsInTabs(cachedDiscountUrls, 'Descuentos');
+      return;
+    }
+
+    const showUrl =
+      evento.urlBase ||
+      (evento.promoterId && evento.eventId && evento.showId
+        ? `https://dashboard.qrboletos.com/promoters/${evento.promoterId}/events/${evento.eventId}/shows/${evento.showId}`
+        : '');
+
+    if (!showUrl) {
+      showBulkMsg('error', 'El evento no tiene URL base de show configurada.');
+      return;
+    }
+
+    setIsExtractingDiscounts(true);
+    showBulkMsg('info', 'Consultando precios para abrir descuentos...', 12000);
+    try {
+      const res = await fetch('/api/chrome/extract-coupons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          showUrl,
+          sections: sortedLocalities.map((l) => ({ id: l.id, nombre: l.nombre })),
+          openInChrome: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (data.code === 'CHROME_OFFLINE') {
+          throw new Error('Chrome no responde en puerto 9222. Inicia "Iniciar_Chrome_Boleteria.bat".');
+        }
+        throw new Error(data.error || 'No se pudieron extraer las URLs de descuentos.');
+      }
+
+      const urls: string[] = data.urls || [];
+      setCachedDiscountUrls(urls);
+
+      if (urls.length === 0) {
+        showBulkMsg('info', 'No se encontraron precios comerciales para descuentos.');
+        return;
+      }
+
+      openUrlsInTabs(urls, 'Descuentos');
+    } catch (err: any) {
+      showBulkMsg('error', err.message || 'Error consultando descuentos.', 6000);
+    } finally {
+      setIsExtractingDiscounts(false);
+    }
+  };
 
   // URLs directas a Informes y Etapas del evento en QRBoletos
   let reportsUrl = '';
@@ -119,7 +255,7 @@ export default function EventCard({
   return (
     <article
       className={`group relative bg-slate-900 border rounded-2xl p-4 sm:p-5 shadow-lg hover:shadow-2xl transition-all duration-200 flex flex-col justify-between focus-within:ring-2 focus-within:ring-emerald-500/80 ${
-        isMenuOpen ? 'z-30' : 'z-0'
+        isMenuOpen || isTabsMenuOpen ? 'z-30' : 'z-0'
       } ${isArchived
         ? 'border-slate-800/80 bg-slate-950/70 hover:border-slate-700'
         : !isOnSale
@@ -441,31 +577,166 @@ export default function EventCard({
           )}
         </button>
 
-        {/* Barra de Acciones Secundarias Rápidas */}
+        {/* Barra de Acciones Secundarias Rápidas: Selector Abrir Pestañas + Botón Informes */}
         <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-          {onOpenArtworks && (
+          {/* Izquierda: Selector desplegable para abrir todas las pestañas */}
+          <div className="relative" ref={tabsMenuRef}>
             <button
               type="button"
-              onClick={() => onOpenArtworks(evento)}
-              className="py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-800/80 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-slate-700/60 hover:border-amber-500/40 transition-all cursor-pointer active:scale-95"
-              title="Actualizar artes y afiches en Chrome"
+              disabled={localitiesCount === 0 || isExtractingDiscounts}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsTabsMenuOpen((prev) => !prev);
+              }}
+              aria-expanded={isTabsMenuOpen}
+              title={
+                localitiesCount === 0
+                  ? 'Extrae localidades primero'
+                  : 'Abrir todas las pestañas de Precios, Asientos, Descuentos o Configuración'
+              }
+              className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-1 border transition-all ${
+                localitiesCount === 0
+                  ? 'bg-slate-900/60 text-slate-500 border-slate-800/80 cursor-not-allowed opacity-60'
+                  : isTabsMenuOpen
+                  ? 'bg-slate-800 text-white border-emerald-500/50 ring-1 ring-emerald-500/30 cursor-pointer'
+                  : 'bg-slate-800/80 hover:bg-slate-800 text-slate-200 hover:text-white border-slate-700/60 hover:border-emerald-500/40 cursor-pointer active:scale-95'
+              }`}
             >
-              <Palette className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>Artes</span>
+              <span className="flex items-center gap-1.5 truncate">
+                {isExtractingDiscounts ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-purple-400 animate-spin shrink-0" />
+                ) : (
+                  <ExternalLink className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                )}
+                <span className="truncate">
+                  {isExtractingDiscounts ? 'Consultando...' : 'Abrir pestañas'}
+                </span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+                  isTabsMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-          )}
-          {onConfigureSettings && (
+
+            {isTabsMenuOpen && localitiesCount > 0 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute left-0 bottom-full mb-1.5 w-52 bg-slate-900/98 backdrop-blur-xl border border-slate-700/80 rounded-xl shadow-2xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-1 duration-150 space-y-0.5"
+              >
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800/80 mb-0.5">
+                  Abrir todas en pestañas
+                </div>
+
+                <button
+                  type="button"
+                  disabled={priceTargets.length === 0}
+                  onClick={() => {
+                    setIsTabsMenuOpen(false);
+                    openUrlsInTabs(priceTargets, 'Precios');
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-2">
+                    <DollarSign className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Precios</span>
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-800">
+                    {priceTargets.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={seatTargets.length === 0}
+                  onClick={() => {
+                    setIsTabsMenuOpen(false);
+                    openUrlsInTabs(seatTargets, 'Asientos');
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-2">
+                    <Armchair className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span>Asientos</span>
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-sky-300 border border-slate-800">
+                    {seatTargets.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenAllDiscounts}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Tag className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                    <span>Descuentos</span>
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-purple-300 border border-slate-800">
+                    {cachedDiscountUrls ? cachedDiscountUrls.length : '%'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={configTargets.length === 0}
+                  onClick={() => {
+                    setIsTabsMenuOpen(false);
+                    openUrlsInTabs(configTargets, 'Configuración');
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-2">
+                    <Settings className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                    <span>Configuración</span>
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-fuchsia-300 border border-slate-800">
+                    {configTargets.length}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Derecha: Botón directo a Informes de Ventas en QRBoletos (summary.aspx) */}
+          {reportsUrl ? (
+            <a
+              href={reportsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-800/80 hover:bg-slate-800 text-emerald-300 hover:text-emerald-200 border border-slate-700/60 hover:border-emerald-500/40 transition-all cursor-pointer active:scale-95"
+              title="Abrir Informe de Ventas en QRBoletos (summary.aspx)"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Informes</span>
+            </a>
+          ) : (
             <button
               type="button"
-              onClick={() => onConfigureSettings(evento)}
-              className="py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-800/80 hover:bg-slate-800 text-blue-300 hover:text-blue-200 border border-slate-700/60 hover:border-blue-500/40 transition-all cursor-pointer active:scale-95"
-              title="Configurar switches y restricciones del evento"
+              disabled
+              className="py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-900/60 text-slate-500 border border-slate-800/80 cursor-not-allowed opacity-60"
+              title="Este evento aún no tiene URL de show configurada"
             >
-              <Settings className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-              <span>Configurar</span>
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span>Informes</span>
             </button>
           )}
         </div>
+
+        {/* Aviso temporal al abrir pestañas o extraer descuentos */}
+        {bulkStatusMsg && (
+          <div
+            className={`text-[10px] px-2.5 py-1.5 rounded-lg border font-medium leading-snug ${
+              bulkStatusMsg.type === 'error'
+                ? 'bg-rose-950/40 border-rose-500/30 text-rose-300'
+                : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
+            }`}
+          >
+            {bulkStatusMsg.text}
+          </div>
+        )}
       </div>
     </article>
   );

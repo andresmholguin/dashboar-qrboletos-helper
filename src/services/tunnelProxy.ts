@@ -73,6 +73,61 @@ export async function forwardToLocalTunnel(request: Request, pathname: string): 
       }
     }
 
+    // Detectar páginas HTML de error del proveedor del túnel (ej. localhost.run "This tunnel isn't connected")
+    const respContentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (response.status >= 500 && respContentType.includes('text/html')) {
+      const htmlBody = await response.text();
+      const isDisconnectedTunnel =
+        htmlBody.toLowerCase().includes("tunnel isn't connected") ||
+        htmlBody.toLowerCase().includes('bad gateway') ||
+        htmlBody.toLowerCase().includes('localhost.run');
+
+      if (isDisconnectedTunnel) {
+        // Reintentar una vez consultando una URL fresca en Google Sheets sin caché
+        try {
+          const freshConfig = await getTunnelConfigFromSheets(true);
+          const freshUrl = freshConfig.url?.trim().replace(/\/+$/, '');
+          if (freshUrl && freshUrl !== tunnelUrl) {
+            const retryRes = await fetch(`${freshUrl}${pathname}${search}`, {
+              method: request.method,
+              headers,
+              body,
+              // @ts-ignore
+              duplex: body ? 'half' : undefined,
+            });
+            const retryCt = (retryRes.headers.get('content-type') || '').toLowerCase();
+            if (!(retryRes.status >= 500 && retryCt.includes('text/html'))) {
+              const retryHeaders = new Headers(retryRes.headers);
+              retryHeaders.delete('content-encoding');
+              retryHeaders.delete('content-length');
+              return new Response(retryRes.body, {
+                status: retryRes.status,
+                statusText: retryRes.statusText,
+                headers: retryHeaders,
+              });
+            }
+          }
+        } catch {}
+
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Túnel local desconectado',
+            message:
+              'El túnel HTTPS del PC local está desconectado o expiró ("This tunnel isn\'t connected"). Ejecuta o reinicia "Iniciar_Tunel_Local.bat" en tu PC.',
+            code: 'TUNNEL_CONNECTION_FAILED',
+          },
+          { status: 502 }
+        );
+      }
+
+      return new Response(htmlBody, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
+
     const responseHeaders = new Headers(response.headers);
     responseHeaders.delete('content-encoding');
     responseHeaders.delete('content-length');

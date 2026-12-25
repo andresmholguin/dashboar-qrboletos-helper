@@ -1,4 +1,3 @@
-const { google } = require('googleapis');
 const fs = require('fs');
 const path = require('path');
 
@@ -22,12 +21,38 @@ function parseEnvFile(filePath) {
   return env;
 }
 
-async function registerTunnel(tunnelUrl) {
+async function registerTunnel(tunnelUrl, port = '3001') {
   if (!tunnelUrl) {
-    console.error('Uso: node register_tunnel.js <tunnel_url>');
+    console.error('Uso: node register_tunnel.js <tunnel_url> [port]');
     process.exit(1);
   }
 
+  const cleanUrl = tunnelUrl.trim();
+
+  // 1. Vía ultra-rápida (<1s): usar el servidor Next.js local que ya tiene googleapis en memoria
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    const res = await fetch(`http://localhost:${port}/api/tunnel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: cleanUrl }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      if (json.success) {
+        console.log(`[OK] URL registrada en Google Sheets vía servidor local (<1s): ${cleanUrl}`);
+        return;
+      }
+    }
+  } catch {
+    // Fallback directo a Google Sheets
+  }
+
+  // 2. Fallback directo cargando googleapis de forma diferida (solo si localhost no respondió)
+  const { google } = require('googleapis');
   const envPath = path.join(__dirname, '..', '.env.local');
   const env = parseEnvFile(envPath);
 
@@ -74,15 +99,17 @@ async function registerTunnel(tunnelUrl) {
     requestBody: {
       values: [
         ['Clave', 'Valor', 'ActualizadoEl'],
-        ['TUNNEL_URL', tunnelUrl.trim(), updatedAt],
+        ['TUNNEL_URL', cleanUrl, updatedAt],
       ],
     },
   });
 
-  console.log(`[OK] URL registrada en Google Sheets: ${tunnelUrl.trim()} (${updatedAt})`);
+  console.log(`[OK] URL registrada en Google Sheets: ${cleanUrl} (${updatedAt})`);
 }
 
 const argUrl = process.argv[2];
-registerTunnel(argUrl).catch((err) => {
+const argPort = process.argv[3] || '3001';
+registerTunnel(argUrl, argPort).catch((err) => {
   console.error('[ERROR] Guardando túnel en Google Sheets:', err.message);
+  process.exit(1);
 });

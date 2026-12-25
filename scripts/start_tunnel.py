@@ -3,6 +3,7 @@ import re
 import sys
 import os
 import time
+import shutil
 import threading
 import urllib.request
 import urllib.error
@@ -75,9 +76,98 @@ def start_healthcheck_watchdog(process, get_url_fn, interval_sec=45):
     t.start()
     return stop_event
 
+def register_url_in_sheets_async(tunnel_url, port):
+    """Guarda la URL pública en scratch/current_tunnel_url.txt y la registra en Google Sheets."""
+    os.makedirs("scratch", exist_ok=True)
+    with open("scratch/current_tunnel_url.txt", "w", encoding="utf-8") as f:
+        f.write(tunnel_url)
+    print("\n" + "#" * 65)
+    print(f" >> ¡TÚNEL ACTIVO Y LISTO! <<")
+    print(f" URL Pública HTTPS: {tunnel_url}")
+    print(f" Auto-registrando en Google Sheets para Vercel...")
+    print("#" * 65 + "\n", flush=True)
+
+    def _register_async(url_to_save, srv_port):
+        try:
+            reg_script = os.path.join(os.path.dirname(__file__), "register_tunnel.js")
+            res = subprocess.run(
+                ["node", reg_script, url_to_save, str(srv_port)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=150
+            )
+            if res.returncode == 0:
+                print(f" >> [OK] {(res.stdout or '').strip() or 'URL guardada en Google Sheets.'}", flush=True)
+            else:
+                print(f" >> [AVISO] Registro en Sheets: {(res.stderr or res.stdout or '').strip()}", flush=True)
+        except Exception as e:
+            print(f" >> [AVISO] Error ejecutando registro: {e}", flush=True)
+
+    threading.Thread(target=_register_async, args=(tunnel_url, port), daemon=True).start()
+
+
+def find_cloudflared_executable():
+    for candidate in ("cloudflared.cmd", "cloudflared.exe", "cloudflared"):
+        found = shutil.which(candidate)
+        if found:
+            return found
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        npm_cmd = os.path.join(appdata, "npm", "cloudflared.cmd")
+        if os.path.exists(npm_cmd):
+            return npm_cmd
+    return None
+
+
+def run_cloudflare_tunnel(port=3001, cf_exe="cloudflared"):
+    print("=" * 65)
+    print(f"   INICIANDO TÚNEL CLOUDFLARE (HTTPS ESTABLE) PARA PUERTO {port}")
+    print("=" * 65)
+    print(f"Ejecutando {cf_exe} tunnel --url http://localhost:{port} ...")
+
+    cmd = [cf_exe, "tunnel", "--url", f"http://localhost:{port}", "--no-autoupdate"]
+    process = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1
+    )
+
+    tunnel_url_holder = {"url": None}
+    url_regex = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+    stop_watchdog = start_healthcheck_watchdog(process, lambda: tunnel_url_holder["url"])
+
+    try:
+        for line in iter(process.stdout.readline, ''):
+            try:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            except Exception:
+                pass
+
+            match = url_regex.search(line)
+            if match and match.group(0) != tunnel_url_holder["url"]:
+                tunnel_url = match.group(0)
+                tunnel_url_holder["url"] = tunnel_url
+                register_url_in_sheets_async(tunnel_url, port)
+    finally:
+        stop_watchdog.set()
+        try:
+            process.stdout.close()
+        except Exception:
+            pass
+    return process.wait()
+
+
 def run_ssh_tunnel(port=3001):
     print("=" * 65)
-    print(f"   INICIANDO TÚNEL SEGURO HTTPS PARA PUERTO {port}")
+    print(f"   INICIANDO TÚNEL SEGURO HTTPS (localhost.run) PARA PUERTO {port}")
     print("=" * 65)
     print("Conectando con el servidor de túnel (localhost.run)...")
     
@@ -120,36 +210,7 @@ def run_ssh_tunnel(port=3001):
             if match and match.group(0) != tunnel_url_holder["url"]:
                 tunnel_url = match.group(0)
                 tunnel_url_holder["url"] = tunnel_url
-                os.makedirs("scratch", exist_ok=True)
-                with open("scratch/current_tunnel_url.txt", "w", encoding="utf-8") as f:
-                    f.write(tunnel_url)
-                print("\n" + "#" * 65)
-                print(f" >> ¡TÚNEL ACTIVO Y LISTO! <<")
-                print(f" URL Pública HTTPS: {tunnel_url}")
-                print(f" Auto-registrando en Google Sheets para Vercel...")
-                
-                # Registrar automáticamente en Google Sheets en segundo plano (sin bloquear la lectura de ssh)
-                def _register_async(url_to_save, srv_port):
-                    try:
-                        reg_script = os.path.join(os.path.dirname(__file__), "register_tunnel.js")
-                        res = subprocess.run(
-                            ["node", reg_script, url_to_save, str(srv_port)],
-                            capture_output=True,
-                            text=True,
-                            encoding="utf-8",
-                            errors="replace",
-                            timeout=150
-                        )
-                        if res.returncode == 0:
-                            print(f" >> [OK] {(res.stdout or '').strip() or 'URL guardada en Google Sheets.'}")
-                        else:
-                            print(f" >> [AVISO] Registro en Sheets: {(res.stderr or res.stdout or '').strip()}")
-                    except Exception as e:
-                        print(f" >> [AVISO] Error ejecutando registro: {e}")
-
-                threading.Thread(target=_register_async, args=(tunnel_url, port), daemon=True).start()
-
-                print("#" * 65 + "\n")
+                register_url_in_sheets_async(tunnel_url, port)
     finally:
         stop_watchdog.set()
         try:
@@ -159,9 +220,13 @@ def run_ssh_tunnel(port=3001):
     return process.wait()
 
 def start_tunnel(port=3001):
+    cf_exe = find_cloudflared_executable()
     while True:
         try:
-            run_ssh_tunnel(port)
+            if cf_exe:
+                run_cloudflare_tunnel(port, cf_exe)
+            else:
+                run_ssh_tunnel(port)
         except KeyboardInterrupt:
             print("\n[INFO] Túnel detenido por el usuario.")
             break
